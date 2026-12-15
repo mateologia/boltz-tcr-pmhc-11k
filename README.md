@@ -1,12 +1,12 @@
 # Pipeline Boltz-2: Predição Estrutural em Larga Escala de Complexos TCR-pMHC (11.000 Estruturas)
 
-Pipeline automatizado e reproduzível para geração de manifestos YAML, inferência estrutural paralela via **SLURM** (com isolamento estrito de CPU/GPU) e consolidação de métricas de confiança (`ipTM`, `pTM`, `confidence_score`) para **11.000 complexos pentaméricos TCR-pMHC** usando **Boltz-2**.
+Pipeline automatizado para geração de manifestos YAML pentaméricos, inferência estrutural paralela via **SLURM** (com isolamento estrito de CPU/GPU e `use_msa_server`), consolidação de métricas de confiança (`ipTM`, `pTM`, `confidence_score`) e análise ROC-AUC para **11.000 complexos TCR-pMHC** usando **Boltz-2**.
 
 ---
 
-## 1. Arquitetura Molecular do Complexo (5 Cadeias)
+## 1. Arquitetura Molecular do Complexo (5 Cadeias — Pentâmero Completo)
 
-Cada complexo TCR-pMHC é modelado como um pentâmero completo para preservar a geometria nativa da fenda de apresentação antigênica:
+Cada complexo TCR-pMHC é modelado como um pentâmero completo para preservar a geometria nativa da fenda de apresentação antigênica e o suporte da $\beta_2$-microglobulina:
 
 | Cadeia | Componente | Tamanho | Descrição Estrutural |
 | :---: | :--- | :---: | :--- |
@@ -23,56 +23,62 @@ Cada complexo TCR-pMHC é modelado como um pentâmero completo para preservar a 
 ```text
 boltz-tcr-pmhc-11k/
 ├── examples/
-│   ├── sample_input.csv      # Exemplo de linha de entrada com sequências e rótulo
-│   └── complex_0001.yaml     # Exemplo de manifesto YAML pentamérico gerado
-├── csv_to_boltz.py           # Converte a tabela CSV de sequências em 11.000 arquivos YAML
-├── run_boltz_gpu.sh          # Script SLURM com alocação dedicada de GPU e afinidade de CPU (taskset)
-├── estatistica_complexos.py  # Varredura recursiva dos JSONs do Boltz-2 e exportação para CSV
-├── .gitignore                # Ignora diretórios pesados de saída (.cif, .pdb, msas/)
-└── README.md                 # Documentação do pipeline
-
+│   ├── sample_input.csv                    # Exemplo de entrada com sequências e rótulo experimental
+│   └── complex_0001.yaml                   # Exemplo real de manifesto YAML pentamérico (5 cadeias)
+├── scripts/
+│   └── plot_roc_boltz.R                    # Cálculo de curvas ROC-AUC (ipTM, pTM e Confidence Score)
+├── figures/
+│   ├── roc_curve_boltz2_en.png             # Curva ROC global (versão em inglês)
+│   └── roc_curve_boltz2_R.png              # Curva ROC global (saída direta do script R)
+├── run_boltz_gpu.sh                        # Script SLURM com GPU dedicada e afinidade de CPU (taskset)
+├── csv_to_boltz.py                         # Varredura recursiva dos JSONs de confiança e exportação CSV
+├── estatistica_complexos.py                # Filtragem e ranqueamento das métricas principais (ipTM, pTM, confidence)
+├── boltz_todas_estatisticas.csv            # Tabela bruta consolidada com todas as métricas extraídas
+├── tabela_confiabilidade_11k.csv           # Tabela filtrada e ordenada por confiabilidade estrutural
+├── analise_caracteristicas_complexos.csv   # Tabela anotada utilizada na análise ROC-AUC
+├── comparacao_extremos_11k.csv             # Comparação entre complexos de maior e menor confiança
+├── .gitignore                              # Ignora diretórios pesados de saída (.cif, .pdb, msas/)
+└── README.md
 ```
 
 ---
 
-## 3. Pré-requisitos e Formato de Entrada
+## 3. Resultados Principais (Análise ROC-AUC)
 
-### Ambiente Conda
-```bash
-conda create -n boltz_env python=3.10 -y
-conda activate boltz_env
-pip install boltz pandas pyyaml
-```
-
-### Tabela CSV de Entrada (`examples/sample_input.csv`)
-O script `csv_to_boltz.py` espera colunas contendo as sequências de aminoácidos das cadeias do complexo (`MHC_seq`, `peptide`, `TCR_A_full_variable_seq`, `TCR_B_full_variable_seq`) e o rótulo experimental (`label`: `1` = ligante, `0` = não-ligante).
+![Curva ROC Boltz-2 11k](figures/roc_curve_boltz2_en.png)
 
 ---
 
-## 4. Fluxo de Execução Passo a Passo
+## 4. Fluxo de Execução Utilizado
 
-### Etapa 1: Geração dos Manifestos YAML
-```bash
-conda activate boltz_env
-python csv_to_boltz.py
-```
-
-### Etapa 2: Submissão Paralela no Cluster via SLURM
-O script `run_boltz_gpu.sh` gerencia a fila de execução utilizando `taskset` para evitar contenção de threads entre jobs concorrentes no mesmo nó GPU:
+### Etapa 1: Inferência Estrutural Paralela via SLURM
+O script `run_boltz_gpu.sh` executa a predição em lote com `taskset -c 17-20` e `--use_msa_server` para evitar contenção de threads no nó GPU:
 ```bash
 sbatch run_boltz_gpu.sh
 ```
 
-### Etapa 3: Consolidação das Métricas Estruturais
-Após a conclusão das predições, extrai recursivamente os arquivos `confidence_*.json` e compila a tabela final de métricas (`ipTM`, `pTM`, `complex_plddt`, `complex_ipde`, `confidence_score`):
+### Etapa 2: Consolidação e Ranqueamento das Métricas Estruturais
 ```bash
-python estatistica_complexos.py
+# Extrai recursivamente os JSONs de confiança gerados pelo Boltz-2
+python csv_to_boltz.py
+
+# Filtra e ordena complexo, ipTM, pTM e confidence_score
+bash estatistica_complexos.py
+```
+
+### Etapa 3: Geração das Curvas ROC-AUC (R $\ge$ 4.2)
+Executado a partir da raiz do repositório:
+```bash
+Rscript scripts/plot_roc_boltz.R
 ```
 
 ---
 
-## 5. Interpretação das Métricas de Saída
+## 5. Série de Repositórios Boltz-2 TCR-pMHC
 
-* **`ipTM` (Interface Predicted TM-score):** Principal métrica para discriminar pares TCR-pMHC ligantes vs. não-ligantes, avaliando a confiança na orientação relativa entre as cadeias na interface de reconhecimento.
-* **`pTM` (Predicted TM-score):** Qualidade global do enovelamento do pentâmero completo.
-* **`confidence_score`:** Score composto ponderado pelo Boltz-2 combinando `pLDDT` local e `ipTM` de interface.
+1. **Instalação & Primeiro Teste (Lisozima):** [`mateologia/boltz2-guide`](https://github.com/mateologia/boltz2-guide)
+2. **Protótipo Pentamérico & Domínio $\alpha_3$ (5 Complexos):** [`mateologia/Boltz-2-protein-modeling-guide`](https://github.com/mateologia/Boltz-2-protein-modeling-guide)
+3. **Dataset Immunity — Com MSA (1.782 Complexos):** [`mateologia/boltz-tcr-pmhc-immunity-with-msa`](https://github.com/mateologia/boltz-tcr-pmhc-immunity-with-msa)
+4. **Dataset Immunity — Sem MSA (1.782 Complexos):** [`mateologia/boltz-tcr-pmhc-immunity-no-msa`](https://github.com/mateologia/boltz-tcr-pmhc-immunity-no-msa)
+5. **Benchmark IMMREP2025 (10.000 Complexos):** [`mateologia/boltz-tcr-pmhc-immrep2025-10k`](https://github.com/mateologia/boltz-tcr-pmhc-immrep2025-10k)
+6. **Pipeline SLURM / GPU em Larga Escala (11.000 Complexos):** `mateologia/boltz-tcr-pmhc-11k` *(este repositório)*
