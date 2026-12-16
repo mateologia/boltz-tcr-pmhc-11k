@@ -6,3 +6,4 @@ boltz_inputs_all/
 *.json
 __pycache__/
 .boltz/
+gliph_TCRs_8_1.csv
