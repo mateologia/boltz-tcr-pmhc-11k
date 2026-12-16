@@ -1,12 +1,12 @@
 # Pipeline Boltz-2: Predição Estrutural em Larga Escala de Complexos TCR-pMHC (11.000 Estruturas)
 
-Pipeline automatizado para geração de manifestos YAML pentaméricos, inferência estrutural paralela via **SLURM** (com isolamento estrito de CPU/GPU e `use_msa_server`), consolidação de métricas de confiança (`ipTM`, `pTM`, `confidence_score`) e análise ROC-AUC para **11.000 complexos TCR-pMHC** usando **Boltz-2**.
+Pipeline de predição estrutural em larga escala via **SLURM** (com isolamento estrito de CPU/GPU e `--use_msa_server`), consolidação de métricas de confiança (`ipTM`, `pTM`, `confidence_score`) e análise ROC-AUC para **11.000 complexos pentaméricos TCR-pMHC** usando **Boltz-2**.
 
 ---
 
 ## 1. Arquitetura Molecular do Complexo (5 Cadeias — Pentâmero Completo)
 
-Cada complexo TCR-pMHC é modelado como um pentâmero completo para preservar a geometria nativa da fenda de apresentação antigênica e o suporte da $\beta_2$-microglobulina:
+Cada complexo TCR-pMHC derivado da tabela original (`gliph_TCRs_8_1.csv`, indexado de `complexo_1` a `complexo_11000`) foi modelado como um pentâmero completo de 5 cadeias:
 
 | Cadeia | Componente | Tamanho | Descrição Estrutural |
 | :---: | :--- | :---: | :--- |
@@ -23,8 +23,9 @@ Cada complexo TCR-pMHC é modelado como um pentâmero completo para preservar a 
 ```text
 boltz-tcr-pmhc-11k/
 ├── examples/
-│   ├── sample_input.csv                    # Exemplo de entrada com sequências e rótulo experimental
-│   └── complex_0001.yaml                   # Exemplo real de manifesto YAML pentamérico (5 cadeias)
+│   ├── sample_input.csv                    # Amostra da tabela consolidada com sequências e métricas
+│   ├── complexo_1.yaml                     # Exemplo real de manifesto YAML pentamérico gerado (5 cadeias)
+│   └── complexo_2.yaml                     # Segundo exemplo real de manifesto YAML pentamérico gerado
 ├── scripts/
 │   └── plot_roc_boltz.R                    # Cálculo de curvas ROC-AUC (ipTM, pTM e Confidence Score)
 ├── figures/
@@ -35,7 +36,8 @@ boltz-tcr-pmhc-11k/
 ├── estatistica_complexos.py                # Filtragem e ranqueamento das métricas principais (ipTM, pTM, confidence)
 ├── boltz_todas_estatisticas.csv            # Tabela bruta consolidada com todas as métricas extraídas
 ├── tabela_confiabilidade_11k.csv           # Tabela filtrada e ordenada por confiabilidade estrutural
-├── analise_caracteristicas_complexos.csv   # Tabela anotada utilizada na análise ROC-AUC
+├── tabela_piores_resultados_11k.csv        # Subconjunto dos complexos com menor confiança estrutural
+├── analise_caracteristicas_complexos.csv   # Tabela cruzada com os metadados originais usada na ROC-AUC
 ├── comparacao_extremos_11k.csv             # Comparação entre complexos de maior e menor confiança
 ├── .gitignore                              # Ignora diretórios pesados de saída (.cif, .pdb, msas/)
 └── README.md
@@ -51,24 +53,24 @@ boltz-tcr-pmhc-11k/
 
 ## 4. Fluxo de Execução Utilizado
 
-### Etapa 1: Inferência Estrutural Paralela via SLURM
-O script `run_boltz_gpu.sh` executa a predição em lote com `taskset -c 17-20` e `--use_msa_server` para evitar contenção de threads no nó GPU:
+### Etapa 1: Geração dos 11.000 Manifestos YAML
+Os 11.000 arquivos pentaméricos (`boltz_inputs_all/complexo_1.yaml` até `complexo_11000.yaml`, exemplificados em `examples/`) foram gerados a partir de `gliph_TCRs_8_1.csv`. *(Nota de proveniência: o arquivo `csv_to_boltz.py` foi posteriormente reutilizado na etapa de extração das métricas abaixo.)*
+
+### Etapa 2: Inferência Estrutural Paralela via SLURM
+O script `run_boltz_gpu.sh` gerencia a fila de execução utilizando `taskset -c 17-20` e `--use_msa_server` para evitar contenção de threads no nó GPU:
 ```bash
 sbatch run_boltz_gpu.sh
 ```
 
-### Etapa 2: Consolidação e Ranqueamento das Métricas Estruturais
+### Etapa 3: Consolidação das Métricas Estruturais e Curvas ROC
 ```bash
-# Extrai recursivamente os JSONs de confiança gerados pelo Boltz-2
+# Extrai recursivamente os arquivos confidence_*.json gerados pelo Boltz-2
 python csv_to_boltz.py
 
 # Filtra e ordena complexo, ipTM, pTM e confidence_score
 bash estatistica_complexos.py
-```
 
-### Etapa 3: Geração das Curvas ROC-AUC (R $\ge$ 4.2)
-Executado a partir da raiz do repositório:
-```bash
+# Gera as curvas ROC-AUC a partir de analise_caracteristicas_complexos.csv
 Rscript scripts/plot_roc_boltz.R
 ```
 
